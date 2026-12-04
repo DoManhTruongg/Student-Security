@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <title>Quản lý Sinh viên Bảo mật AES-256-GCM (CRUD + RBAC)</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+</head>
+<body class="bg-light">
+<div class="container py-4">
+    <h2 class="text-primary fw-bold mb-3">🔐 Hệ Thống Quản Lý Sinh Viên Bảo Mật AES-256-GCM</h2>
+
+    <!-- Màn hình đăng nhập -->
+    <div th:if="${user == null}" class="row justify-content-center mt-5">
+        <div class="col-md-5 card p-4 shadow-sm">
+            <h4 class="mb-3">Đăng nhập Phân quyền (RBAC)</h4>
+            <div th:if="${error}" class="alert alert-danger" th:text="${error}"></div>
+            <form method="POST" action="/login">
+                <div class="mb-3">
+                    <label class="form-label">Tên đăng nhập</label>
+                    <input type="text" name="username" class="form-control" required>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Mật khẩu</label>
+                    <input type="password" name="password" class="form-control" required>
+                </div>
+                <button type="submit" class="btn btn-primary w-100">Đăng nhập</button>
+            </form>
+            <hr>
+            <small class="text-muted">
+                • <code>admin</code> / <code>admin123</code>: Toàn quyền (Thêm, Sửa tất cả, Xóa, Xoay khóa)<br>
+                • <code>giangvien</code> / <code>gv123</code>: Xem & Sửa điểm GPA<br>
+                • <code>daotao</code> / <code>dt123</code>: Thêm, Xem & Sửa CCCD, SĐT<br>
+                • <code>sinhvien</code> / <code>sv123</code>: Chỉ xem thông tin công khai
+            </small>
+        </div>
+    </div>
+
+    <!-- Màn hình chính -->
+    <div th:if="${user != null}">
+        <div class="card p-3 mb-4 shadow-sm border-primary">
+            <div class="d-flex justify-content-between align-items-center flex-wrap">
+                <div>
+                    <span class="badge bg-dark fs-6" th:text="'Vai trò: ' + ${user.role}"></span>
+                    <strong class="ms-2" th:text="${user.fullName}"></strong>
+                    <span class="ms-3 text-success fw-bold" th:text="'🔑 DEK Active: Version ' + ${activeKey.version}"></span>
+                </div>
+                <div>
+                    <th:block th:if="${user.role == 'ADMIN'}">
+                        <a th:if="${viewRaw}" href="/" class="btn btn-outline-success btn-sm">🔓 Xem dữ liệu giải mã</a>
+                        <a th:unless="${viewRaw}" href="/?viewRaw=true" class="btn btn-outline-secondary btn-sm">🔒 Xem bản mã Base64</a>
+                        <form action="/rotate-key" method="POST" class="d-inline">
+                            <button type="submit" class="btn btn-warning btn-sm fw-bold">🔄 Xoay vòng khóa</button>
+                        </form>
+                    </th:block>
+                    <a href="/logout" class="btn btn-danger btn-sm">Đăng xuất</a>
+                </div>
+            </div>
+        </div>
+
+        <!-- 1. THÊM SINH VIÊN -->
+        <div th:if="${user.role == 'ADMIN' or user.role == 'STAFF'}" class="card p-3 mb-4 shadow-sm">
+            <h5>➕ Thêm Sinh Viên Mới (Tự động mã hóa AES-GCM)</h5>
+            <form action="/add-student" method="POST" class="row g-2">
+                <div class="col-md-2"><input type="text" name="studentId" class="form-control" placeholder="Mã SV" required></div>
+                <div class="col-md-3"><input type="text" name="fullName" class="form-control" placeholder="Họ và tên" required></div>
+                <div class="col-md-2"><input type="text" name="className" class="form-control" placeholder="Lớp" required></div>
+                <div class="col-md-2"><input type="text" name="cccd" class="form-control" placeholder="CCCD" required></div>
+                <div class="col-md-2"><input type="text" name="phone" class="form-control" placeholder="SĐT" required></div>
+                <div class="col-md-1"><input type="text" name="gpa" class="form-control" placeholder="GPA" required></div>
+                <div class="col-12 mt-2"><button type="submit" class="btn btn-success btn-sm">Mã hóa & Lưu</button></div>
+            </form>
+        </div>
+
+        <!-- 2. DANH SÁCH & THAO TÁC SỬA / XÓA -->
+        <div class="card p-3 mb-4 shadow-sm">
+            <h5 th:text="'📋 Danh sách Sinh viên (' + ${students.size()} + ' bản ghi)'"></h5>
+            <div class="table-responsive" style="max-height: 480px;">
+                <table class="table table-bordered table-hover align-middle">
+                    <thead class="table-dark sticky-top">
+                        <tr>
+                            <th>Mã SV (AAD)</th>
+                            <th>Họ và Tên</th>
+                            <th>Lớp</th>
+                            <th>CCCD (AES-GCM)</th>
+                            <th>SĐT (AES-GCM)</th>
+                            <th>GPA (AES-GCM)</th>
+                            <th>Key</th>
+                            <th th:if="${user.role != 'VIEWER'}">Thao tác</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr th:each="sv : ${students}">
+                            <td class="fw-bold" th:text="${sv.studentId}"></td>
+                            <td th:text="${sv.fullName}"></td>
+                            <td th:text="${sv.className}"></td>
+                            <td class="font-monospace text-danger" th:text="${sv.cccd}"></td>
+                            <td class="font-monospace text-danger" th:text="${sv.phone}"></td>
+                            <td class="font-monospace text-primary fw-bold" th:text="${sv.gpa}"></td>
+                            <td><span class="badge bg-info text-dark" th:text="'v' + ${sv.keyVersion}"></span></td>
+                            <td th:if="${user.role != 'VIEWER'}" class="text-nowrap">
+                                <!-- Nút mở Modal Sửa -->
+                                <button type="button" class="btn btn-sm btn-outline-primary"
+                                        data-bs-toggle="modal" data-bs-target="#editModal"
+                                        th:data-id="${sv.studentId}"
+                                        th:data-name="${sv.fullName}"
+                                        th:data-cls="${sv.className}"
+                                        th:data-cccd="${sv.cccd}"
+                                        th:data-phone="${sv.phone}"
+                                        th:data-gpa="${sv.gpa}"
+                                        onclick="fillEditModal(this)">
+                                    ✏️ Sửa
+                                </button>
+
+                                <!-- Nút Xóa (Chỉ ADMIN) -->
+                                <form th:if="${user.role == 'ADMIN'}" action="/delete-student" method="POST" class="d-inline"
+                                      onsubmit="return confirm('Bạn có chắc chắn muốn xóa sinh viên này khỏi MySQL?');">
+                                    <input type="hidden" name="studentId" th:value="${sv.studentId}">
+                                    <button type="submit" class="btn btn-sm btn-outline-danger">🗑️ Xóa</button>
+                                </form>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Nhật ký bảo mật -->
+        <div class="card p-3 shadow-sm">
+            <h6>🛡️ Nhật ký Giám sát Bảo mật (Audit Logs)</h6>
+            <ul class="list-group list-group-flush small">
+                <li class="list-group-item" th:each="log : ${logs}" th:text="${log}"></li>
+            </ul>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL SỬA THÔNG TIN SINH VIÊN (Phân quyền từng trường nhập) -->
+<div class="modal fade" id="editModal" tabindex="-1" aria-hidden="true" th:if="${user != null and user.role != 'VIEWER'}">
+    <div class="modal-dialog">
+        <form action="/edit-student" method="POST" class="modal-content">
+            <div class="modal-header bg-primary text-white">
+                <h5 class="modal-title">✏️ Cập nhật & Tái mã hóa AES-GCM</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-2">
+                    <label class="form-label fw-bold">Mã Sinh Viên (AAD - Không thể sửa)</label>
+                    <input type="text" id="edit-id" name="studentId" class="form-control bg-light" readonly>
+                </div>
+
+                <!-- Quyền ADMIN & STAFF -->
+                <div th:if="${user.role == 'ADMIN' or user.role == 'STAFF'}">
+                    <div class="mb-2">
+                        <label class="form-label">Họ và Tên</label>
+                        <input type="text" id="edit-name" name="fullName" class="form-control" required>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label">Lớp</label>
+                        <input type="text" id="edit-cls" name="className" class="form-control" required>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label text-danger">Số CCCD (Sẽ được mã hóa mới với Nonce ngẫu nhiên)</label>
+                        <input type="text" id="edit-cccd" name="cccd" class="form-control" required>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label text-danger">Số Điện Thoại (Sẽ được mã hóa mới)</label>
+                        <input type="text" id="edit-phone" name="phone" class="form-control" required>
+                    </div>
+                </div>
+
+                <!-- Quyền ADMIN & LECTURER -->
+                <div th:if="${user.role == 'ADMIN' or user.role == 'LECTURER'}">
+                    <div class="mb-2">
+                        <label class="form-label text-primary fw-bold">Điểm GPA (Sẽ được mã hóa mới)</label>
+                        <input type="text" id="edit-gpa" name="gpa" class="form-control" required>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Hủy</button>
+                <button type="submit" class="btn btn-primary">Lưu & Mã hóa lại</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+    function fillEditModal(btn) {
+        document.getElementById('edit-id').value = btn.getAttribute('data-id');
+        const nameInput = document.getElementById('edit-name');
+        const clsInput = document.getElementById('edit-cls');
+        const cccdInput = document.getElementById('edit-cccd');
+        const phoneInput = document.getElementById('edit-phone');
+        const gpaInput = document.getElementById('edit-gpa');
+
+        if (nameInput) nameInput.value = btn.getAttribute('data-name');
+        if (clsInput) clsInput.value = btn.getAttribute('data-cls');
+        if (cccdInput) cccdInput.value = btn.getAttribute('data-cccd').includes('•') ? '' : btn.getAttribute('data-cccd');
+        if (phoneInput) phoneInput.value = btn.getAttribute('data-phone').includes('•') ? '' : btn.getAttribute('data-phone');
+        if (gpaInput) gpaInput.value = btn.getAttribute('data-gpa').includes('•') ? '' : btn.getAttribute('data-gpa');
+    }
+</script>
+</body>
+</html>
