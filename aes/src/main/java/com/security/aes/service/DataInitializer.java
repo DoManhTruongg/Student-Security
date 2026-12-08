@@ -4,6 +4,7 @@ import com.security.aes.crypto.CryptoManager;
 import com.security.aes.model.*;
 import com.security.aes.repository.*;
 import jakarta.annotation.PostConstruct;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 
 import javax.crypto.SecretKey;
@@ -17,15 +18,17 @@ public class DataInitializer {
     private final UserRepository userRepo;
     private final StudentRepository studentRepo;
     private final AuditLogRepository logRepo;
+    private final BCryptPasswordEncoder passwordEncoder;
 
     public DataInitializer(CryptoManager cryptoManager, KeyVaultRepository keyRepo,
                            UserRepository userRepo, StudentRepository studentRepo,
-                           AuditLogRepository logRepo) {
+                           AuditLogRepository logRepo, BCryptPasswordEncoder passwordEncoder) {
         this.cryptoManager = cryptoManager;
         this.keyRepo = keyRepo;
         this.userRepo = userRepo;
         this.studentRepo = studentRepo;
         this.logRepo = logRepo;
+        this.passwordEncoder = passwordEncoder;
     }
 
     @PostConstruct
@@ -37,11 +40,19 @@ public class DataInitializer {
 
         if (userRepo.count() == 0) {
             userRepo.saveAll(List.of(
-                new UserAccount("admin", "admin123", "ADMIN", "Quản trị viên Bảo mật"),
-                new UserAccount("giangvien", "gv123", "LECTURER", "TS. Nguyễn Văn Giảng"),
-                new UserAccount("daotao", "dt123", "STAFF", "Trần Thị Đào Tạo"),
-                new UserAccount("sinhvien", "sv123", "VIEWER", "Sinh viên Tra cứu")
+                new UserAccount("admin", passwordEncoder.encode("admin123"), "ADMIN", "Quản trị viên Bảo mật"),
+                new UserAccount("giangvien", passwordEncoder.encode("gv123"), "LECTURER", "TS. Nguyễn Văn Giảng"),
+                new UserAccount("daotao", passwordEncoder.encode("dt123"), "STAFF", "Trần Thị Đào Tạo"),
+                new UserAccount("sinhvien", passwordEncoder.encode("sv123"), "VIEWER", "Sinh viên Tra cứu")
             ));
+        }
+
+        // Migrate: băm BCrypt các mật khẩu plaintext còn sót từ dữ liệu cũ (hash BCrypt luôn bắt đầu bằng "$2")
+        for (UserAccount u : userRepo.findAll()) {
+            if (!u.getPassword().startsWith("$2")) {
+                u.setPassword(passwordEncoder.encode(u.getPassword()));
+                userRepo.save(u);
+            }
         }
 
         if (studentRepo.count() == 0) {

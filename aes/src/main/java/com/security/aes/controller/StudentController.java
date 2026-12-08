@@ -4,6 +4,7 @@ import com.security.aes.crypto.CryptoManager;
 import com.security.aes.model.*;
 import com.security.aes.repository.*;
 import jakarta.servlet.http.HttpSession;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Controller;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.ui.Model;
@@ -20,15 +21,17 @@ public class StudentController {
     private final UserRepository userRepo;
     private final StudentRepository studentRepo;
     private final AuditLogRepository logRepo;
+    private final BCryptPasswordEncoder passwordEncoder;
 
     public StudentController(CryptoManager cryptoManager, KeyVaultRepository keyRepo,
                              UserRepository userRepo, StudentRepository studentRepo,
-                             AuditLogRepository logRepo) {
+                             AuditLogRepository logRepo, BCryptPasswordEncoder passwordEncoder) {
         this.cryptoManager = cryptoManager;
         this.keyRepo = keyRepo;
         this.userRepo = userRepo;
         this.studentRepo = studentRepo;
         this.logRepo = logRepo;
+        this.passwordEncoder = passwordEncoder;
     }
 
     @GetMapping("/")
@@ -101,7 +104,7 @@ public class StudentController {
     @PostMapping("/login")
     public String login(@RequestParam String username, @RequestParam String password, HttpSession session, Model model) {
         Optional<UserAccount> acc = userRepo.findById(username);
-        if (acc.isPresent() && acc.get().getPassword().equals(password)) {
+        if (acc.isPresent() && passwordEncoder.matches(password, acc.get().getPassword())) {
             session.setAttribute("user", acc.get());
             logRepo.save(new AuditLog(acc.get().getUsername(), acc.get().getRole(), "Đăng nhập hệ thống"));
             return "redirect:/";
@@ -210,7 +213,7 @@ public class StudentController {
     }
 
     @PostMapping("/rotate-key")
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public String rotateKey(HttpSession session) throws Exception {
         UserAccount user = (UserAccount) session.getAttribute("user");
         if (user == null || !"ADMIN".equals(user.getRole())) {
@@ -233,9 +236,9 @@ public class StudentController {
             SecretKey oldRawDek = cryptoManager.decryptDEK(kv.getEncryptedDek());
             String aad = sv.getStudentId();
 
-            String cccdPlain = cryptoManager.decryptField(sv.getCccdEnc(), oldRawDek, aad);
-            String phonePlain = cryptoManager.decryptField(sv.getPhoneEnc(), oldRawDek, aad);
-            String gpaPlain = cryptoManager.decryptField(sv.getGpaEnc(), oldRawDek, aad);
+            String cccdPlain = cryptoManager.decryptFieldStrict(sv.getCccdEnc(), oldRawDek, aad);
+            String phonePlain = cryptoManager.decryptFieldStrict(sv.getPhoneEnc(), oldRawDek, aad);
+            String gpaPlain = cryptoManager.decryptFieldStrict(sv.getGpaEnc(), oldRawDek, aad);
 
             sv.setCccdEnc(cryptoManager.encryptField(cccdPlain, newRawDek, aad));
             sv.setPhoneEnc(cryptoManager.encryptField(phonePlain, newRawDek, aad));

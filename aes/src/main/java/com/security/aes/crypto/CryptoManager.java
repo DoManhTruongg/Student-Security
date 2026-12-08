@@ -86,7 +86,17 @@ public class CryptoManager {
         return Base64.getEncoder().encodeToString(buffer.array());
     }
 
+    // Dùng để hiển thị: lỗi giải mã trả về chuỗi cảnh báo thay vì làm hỏng trang.
     public String decryptField(String ciphertextBase64, SecretKey dek, String aad) {
+        try {
+            return decryptFieldStrict(ciphertextBase64, dek, aad);
+        } catch (Exception e) {
+            return "[LỖI TOÀN VẸN DỮ LIỆU / SAI KHÓA]";
+        }
+    }
+
+    // Dùng khi xoay khóa: lỗi giải mã phải ném exception để rollback, không được mã hóa đè chuỗi cảnh báo lên dữ liệu thật.
+    public String decryptFieldStrict(String ciphertextBase64, SecretKey dek, String aad) {
         if (ciphertextBase64 == null || ciphertextBase64.isEmpty()) return "";
         try {
             byte[] combined = Base64.getDecoder().decode(ciphertextBase64);
@@ -107,7 +117,7 @@ public class CryptoManager {
             byte[] plainBytes = cipher.doFinal(ciphertext);
             return new String(plainBytes, StandardCharsets.UTF_8);
         } catch (Exception e) {
-            return "[LỖI TOÀN VẸN DỮ LIỆU / SAI KHÓA]";
+            throw new IllegalStateException("Giải mã thất bại (sai khóa hoặc dữ liệu bị sửa đổi)", e);
         }
     }
 }
